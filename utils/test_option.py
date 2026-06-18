@@ -23,6 +23,8 @@ def get_args_parser():
                         help='Supported methods for optimization process')
     parser.add_argument('--crl-weight', default=0.0, type=float, help='CRL loss weight')
     parser.add_argument('--mixup-weight', default=0.0, type=float, help='Mixup loss weight')
+    parser.add_argument('--skip-cifar10c', action='store_true', default=False,
+                        help='Skip CIFAR-10-C corruption evaluation when testing CIFAR-10')
 
     ## Temperature Scaling
     parser.add_argument('--init-temp', default=1.5, type=float, help='Initial temperature')

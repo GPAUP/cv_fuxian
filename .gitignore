@@ -1,0 +1,36 @@
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Local datasets and downloaded archives
+data/CIFAR10/
+data/CIFAR10_smoke/
+data/cifar-10-batches-py/
+data/*.tar.gz
+data/*.zip
+
+# Training outputs
+results/checkpoints/
+results/logs/
+results/**/*.pth
+results/**/*.pt
+results/**/*.ckpt
+results/**/*.tfevents.*
+
+# Keep lightweight result tables
+!results/
+!results/tables/
+!results/tables/**
+results/tables/smoke_sure_resnet18/
+
+# Generated smoke-test assets
+report_assets/reproduced_figures/smoke/
+
+# Local process notes and helper experiments
+notes/reproduction_log.md
+scripts/create_smoke_cifar10.py
+
+# Editor and OS files
+.DS_Store
+.vscode/
+.idea/
