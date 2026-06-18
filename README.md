@@ -1,895 +1,172 @@
-# 📝 SURE (CVPR 2024 & ECCV 2024 OOD-CV Challenge Winner)
+# CVPR 2024 SURE 论文复现
 
-### Introduction
-This is the official implementation of our CVPR 2024 paper *"SURE: SUrvey REcipes for building reliable and robust deep networks".* Our recipes are powerful tools in addressing real-world challenges, such as long-tailed classification, learning with noisy labels, data corruption and out-of-distribution detection. 
+本仓库是我对 CVPR 2024 论文 **SURE: SUrvey REcipes for building reliable and robust deep networks** 的课程复现。原论文官方仓库为 [Intellindust-AI-Lab/SURE](https://github.com/Intellindust-AI-Lab/SURE)。我在官方代码基础上完成了 CIFAR-10 failure prediction 设置下的 WRN + SURE 复现实验，并整理了训练命令、测试命令、代码改动、曲线图和结果表。
 
+这个仓库的重点不是完整复制官方项目的所有实验，而是展示我本次复现的过程和结果。
 
-[![arXiv](https://img.shields.io/badge/arXiv-2403.00543-red.svg)](https://openaccess.thecvf.com/content/CVPR2024/papers/Li_SURE_SUrvey_REcipes_for_building_reliable_and_robust_deep_networks_CVPR_2024_paper.pdf) 
-[![Winner](https://img.shields.io/badge/Winner-ECCV%202024%20OOD--CV%20Challenge-yellow?style=flat)](https://www.ood-cv.org/challenge.html)
+## 复现目标
 
+- 论文：SURE: SUrvey REcipes for building reliable and robust deep networks
+- 会议：CVPR 2024
+- 任务：CIFAR-10 failure prediction
+- 模型：WRN
+- 方法组合：FMFP + RegMixup + CRL + cosine classifier
+- 本地环境：NVIDIA RTX 3090，PyTorch 2.5.1+cu124，torchvision 0.20.1+cu124
 
-[![Project Page](https://img.shields.io/badge/Project%20Page-blue?style=flat)](https://yutingli0606.github.io/SURE/)
-[![Google Drive](https://img.shields.io/badge/Google%20Drive-blue?style=flat)](https://drive.google.com/drive/folders/1xT-cX22_I8h5yAYT1WNJmhSLrQFZZ5t1?usp=sharing)
-[![Poster](https://img.shields.io/badge/Poster-blue?style=flat)](img/poster.pdf)
+我对这篇论文的理解是，SURE 主要从两个角度提升模型可靠性。第一，困难样本不应该被模型过度自信地预测，因此方法中加入 RegMixup、CRL 和 cosine classifier，让困难样本的预测熵更高、置信度排序更合理。第二，模型参数如果落在尖锐极小值附近，置信度会更不稳定，因此训练中使用 SAM 和 SWA 思想，让最终模型更偏向平坦区域。
 
-### News
-- **2024.09.26 :**  🏆 🏆 🏆 Our work won the **First place** in [ECCV 2024 OOD-CV Challenge](https://www.ood-cv.org/challenge.html)! More details about our solution can be found in the [SSB-OSR](https://github.com/LIYangggggg/SSB-OSR) repository.
-- **2024.02.27 :** :rocket: :rocket: :rocket: Our paper has been accepted by CVPR 2024! 
-<p align="center">
-<img src="img/Teaser.png" width="1000px" alt="teaser">
-</p>
+## 数据准备
 
-## Table of Content
-* [1. Overview of recipes](#1-overview-of-recipes)
-* [2. Visual Results](#2-visual-results)
-* [3. Installation](#3-installation)
-* [4. Quick Start](#4-quick-start)
-* [5. Citation](#5-citation)
-* [6. Acknowledgement](#6-acknowledgement)
+本次复现使用 CIFAR-10。代码需要的目录结构是 ImageFolder 格式：
 
-## 1. Overview of recipes
-<p align="center">
-<img src="img/recipes.png" width="1000px" alt="method">
-</p>
+```text
+data/CIFAR10/
+├── train/
+├── val/
+└── test/
+```
 
-## 2. Visual Results
-<p align="center">
-<img src="img/confidence.png" width="1000px" alt="method">
-</p>
-<p align="center">
-<img src="img/ood.png" width="650px" alt="method">
-</p>
+实际划分如下：
 
-## 3. Installation
+| 划分 | 图片数量 |
+| --- | ---: |
+| train | 45,000 |
+| val | 5,000 |
+| test | 10,000 |
 
-### 3.1. Environment
+数据集压缩包、解压后的图片目录和训练 checkpoint 没有上传到 GitHub，避免仓库过大。`.gitignore` 中已经排除了这些本地文件。
 
+## 正式训练命令
 
-Our model can be learnt in a **single GPU RTX-4090 24G**
+我按照论文和官方 README 中 CIFAR-10 SURE 的主要设置进行训练，保留 WRN、200 epoch、FMFP、RegMixup、CRL 和 cosine classifier：
 
 ```bash
-conda env create -f environment.yml
-conda activate u
+python main.py \
+  --batch-size 128 \
+  --gpu 0 \
+  --epochs 200 \
+  --nb-run 1 \
+  --model-name wrn \
+  --optim-name fmfp \
+  --crl-weight 0.5 \
+  --mixup-weight 0.5 \
+  --mixup-beta 10 \
+  --use-cosine \
+  --save-dir ./results/checkpoints/official_sure_wrn_cifar10_1run \
+  Cifar10
 ```
 
-The code was tested on Python 3.9 and PyTorch 1.13.0.
+对应脚本保存在：
 
-
-### 3.2. Datasets
-#### 3.2.1 CIFAR and Tiny-ImageNet
-* Using **CIFAR10, CIFAR100 and Tiny-ImageNet** for failure prediction (also known as misclassification detection).
-* We keep **10%** of training samples as a validation dataset for failure prediction. 
-* Download datasets to ./data/ and split into train/val/test.
-Take CIFAR10 for an example:
-```
-cd data
-bash download_cifar.sh
-```
-The structure of the file should be:
-```
-./data/CIFAR10/
-├── train
-├── val
-└── test
-```
-* We have already split Tiny-imagenet, you can download it from [here.](https://drive.google.com/drive/folders/1xT-cX22_I8h5yAYT1WNJmhSLrQFZZ5t1?usp=sharing)
-#### 3.2.2 ImageNet1k and ImageNet21k
-* Using **ImageNet1k and ImageNet21k** for detecting out-of-distribution samples.
-* For ImageNet, the ImageNet-1K classes (ILSVRC12 challenge) are used as Known, and specific classes from [ImageNet-21K-P](https://arxiv.org/abs/2104.10972) are selected as Unknown.
-More details about dataset preparation, see [here](https://github.com/sgvaze/SSB/blob/main/DATA.md).
-#### 3.2.3 Animal-10N and Food-101N
-* Using **Animal-10N and Food-101N** for learning with noisy label.
-* To download Animal-10N dataset [[Song et al., 2019]](https://proceedings.mlr.press/v97/song19b/song19b.pdf), please refer to [here](https://dm.kaist.ac.kr/datasets/animal-10n/). The structure of the file should be:
-```
-./data/Animal10N/
-├── train
-└── test
-```
-* To download Food-101N dataset [[Lee et al., 2018]](https://arxiv.org/pdf/1711.07131.pdf), please refer to [here](https://kuanghuei.github.io/Food-101N/). The structure of the file should be:
-```
-./data/Food-101N/
-├── train
-└── test
-```
-#### 3.2.4 CIFAR-LT
-* Using **CIFAR-LT** with imbalance factor(10, 50, 100) for long-tailed classification.
-* Rename the original CIFAR10 and CIFAR100 (do not split into validation set) to 'CIFAR10_LT' and 'CIFAR100_LT' respectively.
-* The structure of the file should be:
-```
-./data/CIFAR10_LT/
-├── train
-└── test
-```
-#### 3.2.5 CIFAR10-C
-* Using **CIFAR10-C** to test robustness under data corrputions.
-* To download CIFAR10-C dataset [[Hendrycks et al., 2019]](https://arxiv.org/pdf/1903.12261.pdf), please refer to [here](https://github.com/hendrycks/robustness?tab=readme-ov-file). The structure of the file should be:
-```
-./data/CIFAR-10-C/
-├── brightness.npy
-├── contrast.npy
-├── defocus_blur.npy
-...
+```text
+scripts/run_official_sure_wrn_cifar10_1run.sh
 ```
 
-#### 3.2.6 Stanford CARS
-* We additionally run experiments on **Stanford CARS**, which contains 16,185 images of 196 classes of cars. The data is split into 8,144 training images and 8,041 testing images
-* To download  the dataset, please refer to [here](http://ai.stanford.edu/~jkrause/cars/car_dataset.html). The structure of the file should be:
-```
-./data/CARS/
-├── train
-└── test 
-...
-```
+## 测试命令
 
-## 4. Quick Start
-* Our model checkpoints are saved [here.](https://drive.google.com/drive/folders/1xT-cX22_I8h5yAYT1WNJmhSLrQFZZ5t1?usp=sharing)
-* All results are saved in test_results.csv.
-### 4.1 Failure Prediction
-* We provide convenient and comprehensive commands in ./run/ to train and test different backbones across different datasets to help researchers reproducing the results of the paper.
+训练结束后，我使用验证集上最好的 checkpoint 在 CIFAR-10 测试集上评估：
 
-<details>
-<summary>
-Take a example in run/CIFAR10/wideresnet.sh:
-
-</summary>
-  <details>
-   <summary>
-    MSP
-   </summary>
-    
-      python3 main.py \
-      --batch-size 128 \
-      --gpu 0 \
-      --epochs 200 \
-      --nb-run 3 \
-      --model-name wrn \
-      --optim-name baseline \
-      --crl-weight 0 \
-      --mixup-weight 0 \
-      --mixup-beta 10 \
-      --save-dir ./CIFAR10_out/wrn_out \
-      Cifar10
-      
-      python3 test.py \
-      --batch-size 128 \
-      --gpu 0 \
-      --nb-run 3 \
-      --model-name wrn \
-      --optim-name baseline \
-      --crl-weight 0 \
-      --mixup-weight 0 \
-      --save-dir ./CIFAR10_out/wrn_out \
-      Cifar10
-  </details>
-
-  <details>
-   <summary>
-    RegMixup
-   </summary>
-    
-
-      python3 main.py \
-      --batch-size 128 \
-      --gpu 0 \
-      --epochs 200 \
-      --nb-run 3 \
-      --model-name wrn \
-      --optim-name baseline \
-      --crl-weight 0 \
-      --mixup-weight 0.5 \
-      --mixup-beta 10 \
-      --save-dir ./CIFAR10_out/wrn_out \
-      Cifar10
-      
-      python3 test.py \
-      --batch-size 128 \
-      --gpu 0 \
-      --nb-run 3 \
-      --model-name wrn \
-      --optim-name baseline \
-      --crl-weight 0 \
-      --mixup-weight 0.5 \
-      --save-dir ./CIFAR10_out/wrn_out \
-      Cifar10
-
-  </details>
-  <details>
-   <summary>
-    CRL
-   </summary>
-    
-      python3 main.py \
-      --batch-size 128 \
-      --gpu 0 \
-      --epochs 200 \
-      --nb-run 3 \
-      --model-name wrn \
-      --optim-name baseline \
-      --crl-weight 0.5 \
-      --mixup-weight 0 \
-      --mixup-beta 10 \
-      --save-dir ./CIFAR10_out/wrn_out \
-      Cifar10
-      
-      python3 test.py \
-      --batch-size 128 \
-      --gpu 0 \
-      --nb-run 3 \
-      --model-name wrn \
-      --optim-name baseline \
-      --crl-weight 0.5 \
-      --mixup-weight 0 \
-      --save-dir ./CIFAR10_out/wrn_out \
-      Cifar10
-
-  </details>
-  <details>
-   <summary>
-    SAM
-   </summary>
-    
-
-      python3 main.py \
-      --batch-size 128 \
-      --gpu 0 \
-      --epochs 200 \
-      --nb-run 3 \
-      --model-name wrn \
-      --optim-name sam \
-      --crl-weight 0 \
-      --mixup-weight 0 \
-      --mixup-beta 10 \
-      --save-dir ./CIFAR10_out/wrn_out \
-      Cifar10
-      
-      python3 test.py \
-      --batch-size 128 \
-      --gpu 0 \
-      --nb-run 3 \
-      --model-name wrn \
-      --optim-name sam \
-      --crl-weight 0 \
-      --mixup-weight 0 \
-      --save-dir ./CIFAR10_out/wrn_out \
-      Cifar10
-
-  </details>
-  <details>
-   <summary>
-    SWA
-   </summary>
-    
-
-      python3 main.py \
-      --batch-size 128 \
-      --gpu 0 \
-      --epochs 200 \
-      --nb-run 3 \
-      --model-name wrn \
-      --optim-name swa \
-      --crl-weight 0 \
-      --mixup-weight 0 \
-      --mixup-beta 10 \
-      --save-dir ./CIFAR10_out/wrn_out \
-      Cifar10
-      
-      python3 test.py \
-      --batch-size 128 \
-      --gpu 0 \
-      --nb-run 3 \
-      --model-name wrn \
-      --optim-name swa \
-      --crl-weight 0 \
-      --mixup-weight 0 \
-      --save-dir ./CIFAR10_out/wrn_out \
-      Cifar10
-
-  </details>
-  <details>
-   <summary>
-    FMFP
-   </summary>
-    
-
-      python3 main.py \
-      --batch-size 128 \
-      --gpu 0 \
-      --epochs 200 \
-      --nb-run 3 \
-      --model-name wrn \
-      --optim-name fmfp \
-      --crl-weight 0 \
-      --mixup-weight 0 \
-      --mixup-beta 10 \
-      --save-dir ./CIFAR10_out/wrn_out \
-      Cifar10
-      
-      python3 test.py \
-      --batch-size 128 \
-      --gpu 0 \
-      --nb-run 3 \
-      --model-name wrn \
-      --optim-name fmfp \
-      --crl-weight 0 \
-      --mixup-weight 0 \
-      --save-dir ./CIFAR10_out/wrn_out \
-      Cifar10
-
-  </details>
-  <details>
-   <summary>
-    SURE
-   </summary>
-    
-
-      python3 main.py \
-      --batch-size 128 \
-      --gpu 0 \
-      --epochs 200 \
-      --nb-run 3 \
-      --model-name wrn \
-      --optim-name fmfp \
-      --crl-weight 0.5 \
-      --mixup-weight 0.5 \
-      --mixup-beta 10 \
-      --use-cosine \
-      --save-dir ./CIFAR10_out/wrn_out \
-      Cifar10
-      
-      python3 test.py \
-      --batch-size 128 \
-      --gpu 0 \
-      --nb-run 3 \
-      --model-name wrn \
-      --optim-name fmfp \
-      --crl-weight 0.5 \
-      --mixup-weight 0.5 \
-      --use-cosine \
-      --save-dir ./CIFAR10_out/wrn_out \
-      Cifar10
-
-  </details>
-</details>
-
-Note that : 
-* Official **DeiT-B** can be downloaded from [here](https://dl.fbaipublicfiles.com/deit/deit_base_patch16_224-b5f2ef4d.pth)
-
-* Official **DeiT-B-Distilled** can be downloaded from [here](https://dl.fbaipublicfiles.com/deit/deit_base_distilled_patch16_224-df68dfff.pth)
-
-* Then one should set `--deit-path` argument.
-<details>
-<summary>
-Take a example in run/CIFAR10/deit.sh:
-
-</summary>
-  <details>
-   <summary>
-    MSP
-   </summary>
-    
-      python3 main.py \
-      --batch-size 64 \
-      --gpu 5 \
-      --epochs 50 \
-      --lr 0.01 \
-      --weight-decay 5e-5 \
-      --nb-run 3 \
-      --model-name deit \
-      --optim-name baseline \
-      --crl-weight 0 \
-      --mixup-weight 0 \
-      --mixup-beta 10 \
-      --save-dir ./CIFAR10_out/deit_out \
-      Cifar10
-      
-      python3 test.py \
-      --batch-size 64 \
-      --gpu 5 \
-      --nb-run 3 \
-      --model-name deit \
-      --optim-name baseline \
-      --crl-weight 0 \
-      --mixup-weight 0 \
-      --save-dir ./CIFAR10_out/deit_out \
-      Cifar10
-  </details>
-
-  <details>
-   <summary>
-    RegMixup
-   </summary>
-    
-
-      python3 main.py \
-      --batch-size 64 \
-      --gpu 5 \
-      --epochs 50 \
-      --lr 0.01 \
-      --weight-decay 5e-5 \
-      --nb-run 3 \
-      --model-name deit \
-      --optim-name baseline \
-      --crl-weight 0 \
-      --mixup-weight 0.2 \
-      --mixup-beta 10 \
-      --save-dir ./CIFAR10_out/deit_out \
-      Cifar10
-      
-      python3 test.py \
-      --batch-size 64 \
-      --gpu 5 \
-      --nb-run 3 \
-      --model-name deit \
-      --optim-name baseline \
-      --crl-weight 0 \
-      --mixup-weight 0.2 \
-      --save-dir ./CIFAR10_out/deit_out \
-      Cifar10
-
-  </details>
-  <details>
-   <summary>
-    CRL
-   </summary>
-    
-
-
-     python3 main.py \
-     --batch-size 64 \
-     --gpu 5 \
-     --epochs 50 \
-     --lr 0.01 \
-     --weight-decay 5e-5 \
-     --nb-run 3 \
-     --model-name deit \
-     --optim-name baseline \
-     --crl-weight 0.2 \
-     --mixup-weight 0 \
-     --mixup-beta 10 \
-     --save-dir ./CIFAR10_out/deit_out \
-     Cifar10
-     
-     python3 test.py \
-     --batch-size 64 \
-     --gpu 5 \
-     --nb-run 3 \
-     --model-name deit \
-     --optim-name baseline \
-     --crl-weight 0.2 \
-     --mixup-weight 0 \
-     --save-dir ./CIFAR10_out/deit_out \
-     Cifar10
-
-  </details>
-  <details>
-   <summary>
-    SAM
-   </summary>
-    
-
-      python3 main.py \
-      --batch-size 64 \
-      --gpu 5 \
-      --epochs 50 \
-      --lr 0.01 \
-      --weight-decay 5e-5 \
-      --nb-run 3 \
-      --model-name deit \
-      --optim-name sam \
-      --crl-weight 0 \
-      --mixup-weight 0 \
-      --mixup-beta 10 \
-      --save-dir ./CIFAR10_out/deit_out \
-      Cifar10
-      
-      python3 test.py \
-      --batch-size 64 \
-      --gpu 5 \
-      --nb-run 3 \
-      --model-name deit \
-      --optim-name sam \
-      --crl-weight 0 \
-      --mixup-weight 0 \
-      --save-dir ./CIFAR10_out/deit_out \
-      Cifar10
-
-  </details>
-  <details>
-   <summary>
-    SWA
-   </summary>
-    
-
-      python3 main.py \
-      --batch-size 64 \
-      --gpu 5 \
-      --epochs 50 \
-      --lr 0.01 \
-      --weight-decay 5e-5 \
-      --swa-epoch-start 0 \
-      --swa-lr 0.004 \
-      --nb-run 3 \
-      --model-name deit \
-      --optim-name swa \
-      --crl-weight 0 \
-      --mixup-weight 0 \
-      --mixup-beta 10 \
-      --save-dir ./CIFAR10_out/deit_out \
-      Cifar10
-      
-      python3 test.py \
-      --batch-size 64 \
-      --gpu 5 \
-      --nb-run 3 \
-      --model-name deit \
-      --optim-name swa \
-      --crl-weight 0 \
-      --mixup-weight 0 \
-      --save-dir ./CIFAR10_out/deit_out \
-      Cifar10
-
-  </details>
-  <details>
-   <summary>
-    FMFP
-   </summary>
-    
-
-      python3 main.py \
-      --batch-size 64 \
-      --gpu 5 \
-      --epochs 50 \
-      --lr 0.01 \
-      --weight-decay 5e-5 \
-      --swa-epoch-start 0 \
-      --swa-lr 0.004 \
-      --nb-run 3 \
-      --model-name deit \
-      --optim-name fmfp \
-      --crl-weight 0 \
-      --mixup-weight 0 \
-      --mixup-beta 10 \
-      --save-dir ./CIFAR10_out/deit_out \
-      Cifar10
-      
-      python3 test.py \
-      --batch-size 64 \
-      --gpu 5 \
-      --nb-run 3 \
-      --model-name deit \
-      --optim-name fmfp \
-      --crl-weight 0 \
-      --mixup-weight 0 \
-      --save-dir ./CIFAR10_out/deit_out \
-      Cifar10
-
-
-  </details>
-  <details>
-   <summary>
-    SURE
-   </summary>
-    
-
-      python3 main.py \
-      --batch-size 64 \
-      --gpu 5 \
-      --epochs 50 \
-      --lr 0.01 \
-      --weight-decay 5e-5 \
-      --swa-epoch-start 0 \
-      --swa-lr 0.004 \
-      --nb-run 3 \
-      --model-name deit \
-      --optim-name fmfp \
-      --crl-weight 0 \
-      --mixup-weight 0.2 \
-      --mixup-beta 10 \
-      --save-dir ./CIFAR10_out/deit_out \
-      Cifar10
-      
-      python3 test.py \
-      --batch-size 64 \
-      --gpu 5 \
-      --nb-run 3 \
-      --model-name deit \
-      --optim-name fmfp \
-      --crl-weight 0 \
-      --mixup-weight 0.2 \
-      --save-dir ./CIFAR10_out/deit_out \
-      Cifar10
-  </details>
-</details>
-
-
-<details>
-<summary>
-The results of failure prediction.
-</summary>
-<p align="center">
-<img src="img/main_results.jpeg" width="1000px" alt="method">
-</p>
-</details>
-
-
-### 4.2 Long-tailed classification
-* We provide convenient and comprehensive commands in ./run/CIFAR10_LT and ./run/CIFAR100_LT to train and test our method under long-tailed distribution.
-
-<details>
-<summary>
-Take a example in run/CIFAR10_LT/resnet32.sh:
-
-</summary>
-  <details>
-   <summary>
-    Imbalance factor=10
-   </summary>
-    
-      python3 main.py \
-      --batch-size 128 \
-      --gpu 0 \
-      --epochs 200 \
-      --nb-run 3 \
-      --model-name resnet32 \
-      --optim-name fmfp \
-      --crl-weight 0 \
-      --mixup-weight 1 \
-      --mixup-beta 10 \
-      --use-cosine \
-      --save-dir ./CIFAR10_LT/res32_out \
-      Cifar10_LT
-      
-      python3 test.py \
-      --batch-size 128 \
-      --gpu 0 \
-      --nb-run 3 \
-      --model-name resnet32 \
-      --optim-name fmfp \
-      --crl-weight 0 \
-      --mixup-weight 1 \
-      --use-cosine \
-      --save-dir ./CIFAR10_LT/res32_out \
-      Cifar10_LT
-  </details>
-
-  <details>
-   <summary>
-    Imbalance factor = 50
-   </summary>
-    
-      python3 main.py \
-      --batch-size 128 \
-      --gpu 0 \
-      --epochs 200 \
-      --nb-run 3 \
-      --model-name resnet32 \
-      --optim-name fmfp \
-      --crl-weight 0 \
-      --mixup-weight 1 \
-      --mixup-beta 10 \
-      --use-cosine \
-      --save-dir ./CIFAR10_LT_50/res32_out \
-      Cifar10_LT_50
-      
-      python3 test.py \
-      --batch-size 128 \
-      --gpu 0 \
-      --nb-run 3 \
-      --model-name resnet32 \
-      --optim-name fmfp \
-      --crl-weight 0 \
-      --mixup-weight 1 \
-      --use-cosine \
-      --save-dir ./CIFAR10_LT_50/res32_out \
-      Cifar10_LT_50
-      
-  </details>
-  
-  <details>
-   <summary>
-    Imbalance factor = 100
-   </summary>
-   
-    python3 main.py \
-    --batch-size 128 \
-    --gpu 0 \
-    --epochs 200 \
-    --nb-run 3 \
-    --model-name resnet32 \
-    --optim-name fmfp \
-    --crl-weight 0 \
-    --mixup-weight 1 \
-    --mixup-beta 10 \
-    --use-cosine \
-    --save-dir ./CIFAR10_LT_100/res32_out \
-    Cifar10_LT_100
-    
-    python3 test.py \
-    --batch-size 128 \
-    --gpu 0 \
-    --nb-run 3 \
-    --model-name resnet32 \
-    --optim-name fmfp \
-    --crl-weight 0 \
-    --mixup-weight 1 \
-    --use-cosine \
-    --save-dir ./CIFAR10_LT_100/res32_out \
-    Cifar10_LT_100
-  </details>
-</details>
-
-You can conduct second stage uncertainty-aware re-weighting by :
-```
-python3 finetune.py \
---batch-size 128 \
---gpu 5 \
---nb-run 1 \
---model-name resnet32 \
---optim-name fmfp \
---fine-tune-lr 0.005 \
---reweighting-type exp \
---t 1 \
---crl-weight 0 \
---mixup-weight 1 \
---mixup-beta 10 \
---fine-tune-epochs 50 \
---use-cosine \
---save-dir ./CIFAR100LT_100_out/51.60 \
-Cifar100_LT_100
+```bash
+python test.py \
+  --batch-size 128 \
+  --gpu 0 \
+  --nb-run 1 \
+  --model-name wrn \
+  --optim-name fmfp \
+  --crl-weight 0.5 \
+  --mixup-weight 0.5 \
+  --use-cosine \
+  --save-dir ./results/checkpoints/official_sure_wrn_cifar10_1run \
+  --skip-cifar10c \
+  Cifar10
 ```
 
-<details>
-<summary>
-The results of long-tailed classification.
-</summary>
-<p align="center">
-<img src="img/long-tail.jpeg" width="600px" alt="method">
-</p>
-</details>
+官方 `test.py` 在 CIFAR-10 测试后会继续评估 CIFAR10-C，并触发额外数据读取。课程复现只需要 CIFAR-10 测试结果，所以我增加了 `--skip-cifar10c` 参数。这个改动只影响测试阶段的执行范围，不改变训练方法。
 
-### 4.3 Learning with noisy labels
-* We provide convenient and comprehensive commands in ./run/animal10N and ./run/Food101N to train and test our method with noisy labels.
+## 代码改动
 
-<details>
-   
-   <summary>
-    Animal-10N
-   </summary>  
-   
-     python3 main.py \
-     --batch-size 128 \
-     --gpu 0 \
-     --epochs 200 \
-     --nb-run 1 \
-     --model-name vgg19bn \
-     --optim-name fmfp \
-     --crl-weight 0.2 \
-     --mixup-weight 1 \
-     --mixup-beta 10 \
-     --use-cosine \
-     --save-dir ./Animal10N_out/vgg19bn_out \
-     Animal10N
-     
-     python3 test.py \
-     --batch-size 128 \
-     --gpu 0 \
-     --nb-run 1 \
-     --model-name vgg19bn \
-     --optim-name baseline \
-     --crl-weight 0.2 \
-     --mixup-weight 1 \
-     --use-cosine \
-     --save-dir ./Animal10N_out/vgg19bn_out \
-     Animal10N
+本次复现保留官方训练主逻辑，只做了和复现整理相关的小改动：
 
-  </details>
-  <details>
-   <summary>
-    Food-101N
-   </summary>
-    
+| 文件 | 作用 |
+| --- | --- |
+| `test.py` | 支持在 CIFAR-10 测试后跳过 CIFAR10-C |
+| `utils/test_option.py` | 新增 `--skip-cifar10c` 参数 |
+| `scripts/run_official_sure_wrn_cifar10_1run.sh` | 保存正式训练命令 |
+| `scripts/plot_training_curves.py` | 从训练日志中导出曲线和 CSV |
+| `scripts/visualize_cifar_samples.py` | 可视化预处理后的 CIFAR-10 样本 |
+| `results/tables/` | 保存轻量结果表 |
+| `report_assets/` | 保存复现实验曲线和样本图 |
 
-     python3 main.py \
-     --batch-size 64 \
-     --gpu 0 \
-     --epochs 30 \
-     --nb-run 1 \
-     --model-name resnet50 \
-     --optim-name fmfp \
-     --crl-weight 0.2 \
-     --mixup-weight 1 \
-     --mixup-beta 10 \
-     --lr 0.01 \
-     --swa-lr 0.005 \
-     --swa-epoch-start 22 \
-     --use-cosine True \
-     --save-dir ./Food101N_out/resnet50_out \
-     Food101N
-     
-     python3 test.py \
-     --batch-size 64 \
-     --gpu 0 \
-     --nb-run 1 \
-     --model-name resnet50 \
-     --optim-name fmfp \
-     --crl-weight 0.2 \
-     --mixup-weight 1 \
-     --use-cosine True \
-     --save-dir ./Food101N_out/resnet50_out \
-     Food101N
+## 复现结果
 
-  </details>
+本次复现实验的测试结果与论文中 WRN-SURE 的结果比较接近：
 
-  
-<details>
-<summary>
-The results of learning with noisy labels.
-</summary>
-<p align="center">
-<img src="img/label-noise.jpeg" width="600px" alt="method">
-</p>
-</details> 
+| 来源 | Acc. | AURC | AUROC | FPR95 |
+| --- | ---: | ---: | ---: | ---: |
+| SURE 论文 WRN | 97.02 | 1.79 | 96.18 | 19.53 |
+| 本次复现 | 96.94 | 1.767 | 96.152 | 20.588 |
 
+更完整的验证集和测试集指标如下：
 
-### 4.4 Robustness under data corruption
-* You can test on CIFAR10-C by the following code in test.py:
-```
-if args.data_name == 'cifar10':
-    cor_results_storage = test_cifar10c_corruptions(net, args.corruption_dir, transform_test,
-                                                    args.batch_size, metrics, logger)
-    cor_results = {corruption: {
-                   severity: {
-                   metric: cor_results_storage[corruption][severity][metric][0] for metric in metrics} for severity
-                   in range(1, 6)} for corruption in data.CIFAR10C.CIFAR10C.cifarc_subsets}
-    cor_results_all_models[f"model_{r + 1}"] = cor_results
-``` 
-* The results are saved in cifar10c_results.csv.
-* Testing on CIFAR10-C takes a while. If you don't need the results, just comment out this code.
+| Split | Acc. | FPR | AUROC | AUPR | AURC | EAURC | AUPR Succ. | ECE | NLL | Brier |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Val best | 97.18 | 19.858 | 96.713 | 42.944 | 1.372 | 0.971 | 99.901 | 1.197 | 0.902 | 4.261 |
+| Test | 96.94 | 20.588 | 96.152 | 43.447 | 1.767 | 1.294 | 99.867 | 1.134 | 0.975 | 4.558 |
 
-<details>
-<summary>
-The results of failure prediction under distribution shift.
-</summary>
-<p align="center">
-<img src="img/data-corruption.jpeg" width="1000px" alt="method">
-</p>
-</details>
+结果文件保存在：
 
-### 4.5 Out-of-distribution detection
-* You can test on ImageNet by [SSB-OSR](https://github.com/LIYangggggg/SSB-OSR).
-
-<details>
-<summary>
-The results of out-of-distribution detection.
-</summary>
-<p align="center">
-<img src="img/ood_results.png" width="800px" alt="method">
-</p>
-</details>
-
-## 5. Citation
-If our project is helpful for your research, please consider citing :
-```
-@InProceedings{Li_2024_CVPR,
-    author    = {Li, Yuting and Chen, Yingyi and Yu, Xuanlong and Chen, Dexiong and Shen, Xi},
-    title     = {SURE: SUrvey REcipes for building reliable and robust deep networks},
-    booktitle = {Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)},
-    month     = {June},
-    year      = {2024},
-    pages     = {17500-17510}
-}
-
-@article{Li2024sureood,
-    author    = {Li, Yang and Sha, Youyang and Wu, Shengliang and Li, Yuting and Yu, Xuanlong and Huang, Shihua and Cun, Xiaodong and Chen,Yingyi and Chen, Dexiong and Shen, Xi},
-    title     = {SURE-OOD: Detecting OOD samples with SURE},
-    month     = {September}
-    year      = {2024},
-}
+```text
+results/tables/official_sure_wrn_cifar10_1run/
+├── official_sure_wrn_cifar10_1run_results.md
+├── train_metrics.csv
+└── val_metrics.csv
 ```
 
+## 训练曲线和可视化
 
+训练 loss 曲线：
 
-## 6. Acknowledgement
-We refer to codes from [FMFP](https://github.com/Impression2805/FMFP) and [OpenMix](https://github.com/Impression2805/OpenMix). Thanks for their awesome works.
+![train loss](report_assets/reproduced_figures/official_sure_wrn_cifar10_1run/train_loss_curve.png)
 
+验证 accuracy 曲线：
 
+![validation accuracy](report_assets/reproduced_figures/official_sure_wrn_cifar10_1run/accuracy_curve.png)
+
+训练 accuracy 曲线：
+
+![train accuracy](report_assets/reproduced_figures/official_sure_wrn_cifar10_1run/train_accuracy_curve.png)
+
+验证 ECE 曲线：
+
+![validation ece](report_assets/reproduced_figures/official_sure_wrn_cifar10_1run/reliability_curve.png)
+
+CIFAR-10 样本检查图：
+
+![cifar10 samples](report_assets/reproduced_figures/cifar10_samples.png)
+
+## 仓库结构
+
+```text
+.
+├── main.py                         # 官方训练入口
+├── train.py                        # 损失函数和训练流程
+├── test.py                         # 测试入口，增加了 --skip-cifar10c
+├── optim.py                        # 优化器选择
+├── utils/                          # 参数、指标、SAM 等实现
+├── scripts/                        # 复现实验辅助脚本
+├── results/tables/                 # 轻量结果表
+├── report_assets/                  # 曲线图和样本图
+├── REPRODUCTION.md                 # 简短命令和结果记录
+└── README.md                       # 当前复现说明
+```
+
+## 未上传的大文件
+
+以下内容保留在本地，没有进入 GitHub：
+
+- CIFAR-10 原始压缩包和解压后的图片
+- `results/checkpoints/` 中的模型权重
+- TensorBoard event 文件
+- 控制台日志和 Python 缓存
+
+这样处理后，仓库可以清楚展示复现过程和结果，同时不会因为数据集和模型权重变得过大。
